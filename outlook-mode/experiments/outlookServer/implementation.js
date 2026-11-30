@@ -33,7 +33,13 @@
 // - mail added to a Graph folder (msgAdded) is given to Gloda's indexer;
 // - a Graph folder whose message count changed since the last check (and
 //   every Graph folder on a forced check: startup, Refresh) is marked dirty,
-//   so Gloda's next sweep indexes what it does not know yet.
+//   so Gloda's next sweep indexes what it does not know yet;
+// - Graph mail that Gloda has with its headers only is indexed again once
+//   its text is on this computer (srvIndexRepair). Gloda reads a message's
+//   text and attachments only when it is stored offline, and the Graph sync
+//   adds a mail before it downloads its text: such mail had no attachments
+//   in the reading pane (Conversations lists them from Gloda) and could not
+//   be found by its text.
 
 var { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
 var { setTimeout, clearTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
@@ -58,6 +64,9 @@ const srvState = {
     flushTimer: null,
     queued: 0, // mail given to Gloda's indexer since start
     dirtied: 0, // folders marked for Gloda's sweep since start
+    repairing: false, // a srvIndexRepair query is running
+    repaired: new Set(), // "folder URI#key" given to Gloda again since start
+    reindexed: 0, // mail indexed again since start (srvIndexRepair)
     lastCheck: "",
   },
 };
@@ -234,6 +243,7 @@ function srvSyncFolderList(accountId) {
 /* ------------------------------------------------------------------ */
 
 const SRV_INDEX_FLUSH_MS = 3000;
+const SRV_REPAIR_BATCH = 200; // mail indexed again per check
 
 function srvGloda() {
   try {
@@ -343,7 +353,95 @@ function srvIndexGraphMail(force) {
     gloda.GlodaMsgIndexer.indexingSweepNeeded = true;
     index.dirtied += dirtied;
   }
+  srvIndexRepair(gloda);
   return dirtied;
+}
+
+// Gives Gloda again the Graph mail it has without text (its headers only)
+// whose text is now stored on this computer, newest first, at most
+// SRV_REPAIR_BATCH per check; each message once per session (a mail with
+// no text at all stays without).
+function srvIndexRepair(gloda) {
+  const index = srvState.index;
+  const connection = gloda.GlodaDatastore.asyncConnection;
+  if (index.repairing || !connection) {
+    return;
+  }
+  const folders = new Map(); // Gloda folder id -> nsIMsgFolder
+  for (const folder of srvGraphFolders()) {
+    try {
+      if (gloda.GlodaMsgIndexer.shouldIndexFolder(folder)) {
+        const glodaFolder = gloda.GlodaDatastore._mapFolder(folder);
+        if (glodaFolder && Number.isInteger(glodaFolder.id)) {
+          folders.set(glodaFolder.id, folder);
+        }
+      }
+    } catch (error) {
+      srvNote(`index ${folder.prettyName}`, error);
+    }
+  }
+  if (!folders.size) {
+    return;
+  }
+  const found = []; // [Gloda folder id, message key]
+  let statement;
+  try {
+    statement = connection.createAsyncStatement(
+      "SELECT m.folderID, m.messageKey FROM messages m " +
+        "LEFT JOIN messagesText_content t ON t.docid = m.id " +
+        `WHERE m.folderID IN (${[...folders.keys()].join(",")}) AND m.deleted = 0 ` +
+        "AND m.messageKey IS NOT NULL AND t.c0body IS NULL ORDER BY m.date DESC"
+    );
+  } catch (error) {
+    srvNote("index repair", error);
+    return;
+  }
+  index.repairing = true;
+  statement.executeAsync({
+    handleResult(results) {
+      for (let row = results.getNextRow(); row; row = results.getNextRow()) {
+        found.push([row.getInt64(0), row.getInt64(1)]);
+      }
+    },
+    handleError(error) {
+      srvNote("index repair", error.message || error);
+    },
+    handleCompletion() {
+      index.repairing = false;
+      const items = [];
+      for (const [folderId, key] of found) {
+        const folder = folders.get(folderId);
+        const id = folder && `${folder.URI}#${key}`;
+        if (!folder || index.repaired.has(id)) {
+          continue;
+        }
+        try {
+          const db = folder.msgDatabase;
+          const hdr = db && db.containsKey(key) && db.getMsgHdrForKey(key);
+          if (!hdr || !(hdr.flags & Ci.nsMsgMessageFlags.Offline)) {
+            continue; // gone, or its text is not downloaded yet
+          }
+        } catch (error) {
+          continue;
+        }
+        index.repaired.add(id);
+        items.push([folder, key]);
+        if (items.length >= SRV_REPAIR_BATCH) {
+          break;
+        }
+      }
+      if (!items.length) {
+        return;
+      }
+      try {
+        gloda.GlodaMsgIndexer.indexMessages(items);
+        index.reindexed += items.length;
+      } catch (error) {
+        srvNote("index repair", error);
+      }
+    },
+  });
+  statement.finalize();
 }
 
 this.outlookServer = class extends ExtensionCommon.ExtensionAPI {
@@ -391,6 +489,7 @@ this.outlookServer = class extends ExtensionCommon.ExtensionAPI {
               gloda: Boolean(srvGloda()),
               queued: srvState.index.queued,
               dirtied: srvState.index.dirtied,
+              reindexed: srvState.index.reindexed,
               lastCheck: srvState.index.lastCheck,
             },
             watching: Boolean(srvState.wrapper),

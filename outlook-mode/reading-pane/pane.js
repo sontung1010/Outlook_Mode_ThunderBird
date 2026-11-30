@@ -381,6 +381,7 @@
   let loadStarted = new Map(); // id -> when it was seen loading or asked to load here
   let reloads = new Map(); // id -> { count, doc (the empty document), at }
   let expandTries = new Map(); // id -> times asked to open
+  let attachmentChecks = new Set(); // ids whose attachments were looked for (listLateAttachments)
   let expandTimer = 0;
 
   function frameLoaded(li) {
@@ -431,6 +432,7 @@
       loadStarted = new Map();
       reloads = new Map();
       expandTries = new Map();
+      attachmentChecks = new Set();
     }
     const now = performance.now();
     const recent = now - closingAt < USER_CLOSE_MS;
@@ -481,6 +483,9 @@
       } else {
         li.removeAttribute("data-ol-load");
       }
+      if (open && li.querySelector("iframe") && frameLoaded(li)) {
+        listLateAttachments(li, id);
+      }
       if (config.expandAll && !open && !userClosedIds.has(id) && (expandTries.get(id) || 0) < MAX_EXPAND_TRIES) {
         todo.push([id, header, "expand"]);
       }
@@ -514,6 +519,58 @@
     // while something loads or waits.
     if (loading || todo.length || waiting) {
       expandTimer = setTimeout(() => expandMessages(conversationIds()), 200);
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Attachments the index does not list                               */
+  /* ---------------------------------------------------------------- */
+
+  // Conversations takes a message's attachments from Thunderbird's index
+  // (Gloda) when the index has the message. A Microsoft Graph mail is often
+  // indexed before its text is downloaded: then only its headers are, with
+  // no attachments, and Conversations showed none (the add-on also has such
+  // mail indexed again, experiments/outlookServer). Once the text of an
+  // open message is shown (so it is on this computer), its attachments are
+  // read from it the way Conversations does for a message it lists late
+  // (getLateAttachments) and given to the page; each message once.
+  async function listLateAttachments(li, id) {
+    const api = window.browser;
+    const dispatch = customElements.get("conversation-header")?.dispatch;
+    if (
+      attachmentChecks.has(id) ||
+      li.querySelector("conv-attachment-list") ||
+      typeof api?.conversations?.getLateAttachments !== "function" ||
+      typeof dispatch !== "function"
+    ) {
+      return;
+    }
+    attachmentChecks.add(id);
+    try {
+      const found = await api.conversations.getLateAttachments(id, false);
+      if (!found?.length || !li.isConnected || li.querySelector("conv-attachment-list") || convIdOfLi(li) !== id) {
+        return;
+      }
+      const unknown = api.i18n.getMessage("attachments.sizeUnknown");
+      const attachments = [];
+      for (const attachment of found) {
+        attachments.push({
+          ...attachment,
+          formattedSize: attachment.size == -1 ? unknown : await api.messengerUtilities.formatFileSize(attachment.size),
+        });
+      }
+      const plural = new Intl.PluralRules(api.i18n.getUILanguage()).select(attachments.length);
+      dispatch({
+        type: "messages/updateAttachmentData",
+        payload: {
+          id,
+          attachments,
+          attachmentsPlural: api.i18n.getMessage(`attachments.numAttachments_${plural}`, [attachments.length]),
+          needsLateAttachments: false,
+        },
+      });
+    } catch (error) {
+      console.error("Outlook Mode: attachments of message", id, error);
     }
   }
 

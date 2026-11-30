@@ -689,6 +689,55 @@ window.scrollTo = pageScrollTo;
   assert.equal(kinds().filter((k) => k === "setHasRemoteContent 203").length, 8, "a click loads it again");
   assert.equal(liOf(203).getAttribute("data-ol-load"), "loading");
 
+  // 10g. Attachments Thunderbird's index does not list (a Graph mail indexed
+  // before its text was downloaded): once an open message's text is shown,
+  // its attachments are read the way Conversations does (getLateAttachments)
+  // and given to the page; each message once, not while it loads, not when
+  // Conversations already lists them, not in the dock (no Conversations API).
+  const lateCalls = [];
+  const attachmentUpdates = [];
+  window.browser = {
+    conversations: {
+      getLateAttachments: async (id, extra) => {
+        lateCalls.push([id, extra]);
+        return id === 301 || id === 304
+          ? [{ size: id === 301 ? 10485760 : -1, contentType: "application/vnd.ms-excel", name: `file${id}.xlsx`, partName: "1.2", anchor: "msgundefinedatt0" }]
+          : [];
+      },
+    },
+    i18n: { getMessage: (key, args) => `${key}${args ? "|" + args.join(",") : ""}`, getUILanguage: () => "en-US" },
+    messengerUtilities: { formatFileSize: async (n) => `${n / 1048576} MB` },
+  };
+  customElementsHeader().dispatch = (action) => {
+    if (action.type === "messages/updateAttachmentData") {
+      attachmentUpdates.push(action.payload);
+    } else {
+      conversationsStore(action);
+    }
+  };
+  showLoading([301, 302, 303, 304], [301, 302, 303, 304]);
+  liOf(303).querySelector(".messageBody").append(document.createElement("conv-attachment-list"));
+  loaded(301);
+  loaded(302);
+  loaded(303);
+  await wait(500);
+  assert.deepEqual(lateCalls.map(([id]) => id).sort(), [301, 302], "loaded, open, without a list (not 303, not 304 still loading)");
+  assert.ok(lateCalls.every(([, extra]) => extra === false));
+  assert.deepEqual(attachmentUpdates, [{
+    id: 301,
+    attachments: [{ size: 10485760, contentType: "application/vnd.ms-excel", name: "file301.xlsx", partName: "1.2", anchor: "msgundefinedatt0", formattedSize: "10 MB" }],
+    attachmentsPlural: "attachments.numAttachments_one|1",
+    needsLateAttachments: false,
+  }], "302 has none: nothing given");
+  loaded(304);
+  await wait(500);
+  assert.deepEqual(lateCalls.map(([id]) => id).sort(), [301, 302, 304], "304 once loaded");
+  assert.equal(attachmentUpdates.at(-1).attachments[0].formattedSize, "attachments.sizeUnknown", "size unknown");
+  await wait(500);
+  assert.equal(lateCalls.length, 3, "each message once");
+  delete window.browser;
+  customElementsHeader().dispatch = conversationsStore;
+
   // 10b. Date order: Conversations appends a message that comes in later
   // (here 74, a reply indexed after the conversation was shown) at the end
   // of its list, whatever its date. The pane orders by date: 74 goes between

@@ -1,6 +1,6 @@
 # Outlook Mode add-on: security notes
 
-What the **Outlook Mode** Thunderbird add-on (version **3.9.44**) does with the network, your credentials and your data. Every statement below was checked against the package.
+What the **Outlook Mode** Thunderbird add-on (version **3.9.45**) does with the network, your credentials and your data. Every statement below was checked against the package.
 
 ## 1. Identification
 
@@ -8,9 +8,9 @@ What the **Outlook Mode** Thunderbird add-on (version **3.9.44**) does with the 
 | --- | --- |
 | Name | Outlook Mode |
 | Add-on ID | `outlook-mention@tung.local` |
-| Version | 3.9.44 |
-| File | `outlook-mode.xpi` (227,480 bytes) |
-| SHA-256 | `28a32ac98413937e64722f76d8c4a14830750b3b9749b303cec60fb8dc2749a6` |
+| Version | 3.9.45 |
+| File | `outlook-mode.xpi` (229,219 bytes) |
+| SHA-256 | `13f101e5054cd348d38ed2f6f78036af37886fb16f1920fb112ee65f0d4561e8` |
 | Source | The package is a plain zip of the add-on's source files and its `LICENSE`. Unzip it to read the code. |
 | License | MIT (see `LICENSE`). |
 | Code | About 18,700 lines of plain, unminified JavaScript, HTML and CSS written for this add-on. No bundled third-party libraries. |
@@ -142,9 +142,10 @@ The exclusion rules are in `experiments/outlookSync/implementation.js` (`token|p
 Thunderbird Conversations finds the messages of a conversation in other folders (your own replies in Sent Items) through Thunderbird's message index, Gloda. Gloda indexes new mail when Thunderbird reports it as classified, which Thunderbird's Microsoft Graph sync does not do, so mail it brings in (such as the Sent Items copy of a mail sent from Thunderbird) was missing from the conversation view. The experiment `outlookServer` (`indexGraphMail`):
 
 - listens for mail added to folders of Graph accounts (`nsIMsgFolderListener.msgAdded`) and passes those messages to Gloda's own indexer (`GlodaMsgIndexer.indexMessages`);
-- marks Graph folders whose message count changed (all Graph folders at startup and on ⟳ Refresh) as dirty in Gloda (`_ensureFolderDirty`), so Gloda's normal sweep indexes the messages it does not know yet.
+- marks Graph folders whose message count changed (all Graph folders at startup and on ⟳ Refresh) as dirty in Gloda (`_ensureFolderDirty`), so Gloda's normal sweep indexes the messages it does not know yet;
+- (3.9.45) finds the Graph messages Gloda has with their headers only (indexed before their text was downloaded: no text, no attachments) with one read-only query on Gloda's own database (`messages` joined with `messagesText_content`, through Gloda's connection), and passes those whose text is now stored offline to `GlodaMsgIndexer.indexMessages` again, at most 200 per check, each once per session.
 
-**Security relevance**: no network access, no new permission. Nothing is read or written by the add-on itself: Gloda indexes the messages the way Thunderbird always does, into its own local database. Other accounts are not touched, and nothing is done when Gloda is turned off in Thunderbird. The listener is removed when the add-on stops.
+**Security relevance**: no network access, no new permission. Nothing is written by the add-on itself, and only that query reads Gloda's database (message folder, key and whether text was indexed; no message content): Gloda indexes the messages the way Thunderbird always does, into its own local database. In the reading pane, the attachments of such a message are read by Conversations' own `getLateAttachments` (the message stored on the computer) once its text is shown; nothing is downloaded for it. Other accounts are not touched, and nothing is done when Gloda is turned off in Thunderbird. The listener is removed when the add-on stops.
 
 ## 5. Permissions
 

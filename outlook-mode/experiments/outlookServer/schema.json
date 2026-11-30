@@ -45,7 +45,7 @@
         "name": "status",
         "type": "function",
         "async": true,
-        "description": "Returns { index: { gloda, queued, dirtied, lastCheck }, watching, quiet, seen, held, lastError }.",
+        "description": "Returns { index: { gloda, queued, dirtied, reindexed, lastCheck }, watching, quiet, seen, held, lastError }.",
         "parameters": []
       }
     ],

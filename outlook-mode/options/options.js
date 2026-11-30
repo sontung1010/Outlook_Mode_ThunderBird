@@ -446,6 +446,7 @@ function serverLines(server) {
     lines.push(
       `Message index (Gloda) for Graph folders: ${watch.index.gloda ? "on" : "OFF in Thunderbird"}, ` +
         `${watch.index.queued} new mail(s) and ${watch.index.dirtied} folder check(s) given to it since start` +
+        (watch.index.reindexed ? `, ${watch.index.reindexed} mail(s) indexed again with their text` : "") +
         (watch.index.lastCheck ? `, last check ${new Date(watch.index.lastCheck).toLocaleString()}` : "")
     );
   }
