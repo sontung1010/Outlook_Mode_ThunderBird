@@ -105,8 +105,8 @@ const card = (re) => [...document.querySelectorAll(".preset")].find((c) => re.te
   assert.ok($("#usage-fill").classList.contains("full"), "almost full shows red");
   assert.ok($("#limit-box").hidden, "no need to type the limit when the server gives it");
 
-  // 2. Default: everything but Junk and Deleted Items, pinned and flagged left out.
-  assert.match($("#summary").textContent, /^9 mails/);
+  // 2. Default: everything but Junk and Deleted Items, pinned, unread and flagged left out.
+  assert.match($("#summary").textContent, /^8 mails/);
 
   // 2b. Automatic mail: first card, its own senders table, shown by service.
   assert.match(document.querySelector(".preset").textContent, /^🤖 Notifications & no-reply — start here/);
@@ -120,13 +120,13 @@ const card = (re) => [...document.querySelectorAll(".preset")].find((c) => re.te
   assert.deepEqual(resultIds().sort(), ["Big and old", "Old 400 days", "Sent long ago"].map((s) => (s === "Big and old" ? "📎 Big and old" : s)).sort());
   assert.match([...document.querySelectorAll(".chip")].find((c) => c.textContent.startsWith("3 months")).textContent, /3 months: 4 ·/);
 
-  // 4. Large mail; notifications & newsletters; unread for over a month.
+  // 4. Large mail; notifications & newsletters (the unread Jira mail left out).
   card(/Large mail/).click();
   await wait();
   assert.deepEqual(resultIds(), ["📎 Big and old"]);
   card(/Notifications/).click();
   await wait();
-  assert.deepEqual(resultIds().sort(), ["Shared with you", "[JIRA] Issue updated", "[Bitbucket] Comment", "[Bitbucket] Pull request"].sort());
+  assert.deepEqual(resultIds().sort(), ["Shared with you", "[Bitbucket] Comment", "[Bitbucket] Pull request"].sort());
   const fromOf = (subject) => mailRows().find((tr) => tr.children[3].textContent === subject).children[2].textContent;
   assert.equal(fromOf("[Bitbucket] Comment"), "🤖 Bitbucket · Đặng Quốc Bảo");
   assert.equal(fromOf("[Bitbucket] Pull request"), "🤖 Bitbucket · Ngô Gia Huy");
@@ -135,12 +135,21 @@ const card = (re) => [...document.querySelectorAll(".preset")].find((c) => re.te
   await wait();
   assert.equal($("#from").value, "bitbucket.org");
   assert.equal(resultIds().length, 2);
-  card(/Unread for over a month/).click();
-  await wait();
-  assert.deepEqual(resultIds(), ["[JIRA] Issue updated"]);
 
-  // 5. Flagged mail can be included on purpose; pinned mail never.
+  // 4b. Unread mail is never listed, whatever the filters: no card or filter for it.
+  assert.equal(card(/Unread/), undefined, "no unread card");
+  assert.equal($("#state"), null, "no read/unread filter");
+  assert.match($(".protect").textContent, /unread mail, always/);
+  $("#reset").click();
+  await wait();
+  $("#from").value = "jira";
+  $("#from").dispatchEvent(new window.Event("input"));
+  await wait();
+  assert.deepEqual(resultIds(), [], "unread Jira mail left out");
+
+  // 5. Flagged mail can be included on purpose; pinned and unread mail never.
   assert.equal($("#protect-pinned"), null, "no way to include pinned mail");
+  assert.equal($("#protect-unread"), null, "no way to include unread mail");
   card(/Large mail/).click();
   await wait();
   $("#min-size").value = "0";
@@ -185,8 +194,8 @@ const card = (re) => [...document.querySelectorAll(".preset")].find((c) => re.te
   assert.equal(applied.at(-1).ids.length, 3);
   assert.doesNotMatch($("#usage-text").textContent, /Deleted Items:/, "emptied");
 
-  // 8. Junk card and top senders.
-  assert.match(card(/^Junk/).textContent, /1 mail/);
+  // 8. Junk card (its only mail is unread, so kept) and top senders.
+  assert.match(card(/^Junk/).textContent, /0 mails/);
   assert.match($("#senders").textContent, /Bob <bob@x\.com>/);
 
   // 9b. Month headings: a box per month, for all its mails.

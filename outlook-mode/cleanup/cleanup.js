@@ -8,7 +8,6 @@ const READ = 1;
 const FLAGGED = 2;
 const PINNED = 4;
 const ATTACHMENT = 8;
-const DAY = 864e5;
 const SHOWN_ROWS = 300;
 const SPECIAL = ["trash", "junk"];
 // Senders of notifications and newsletters: the address, the domain of a
@@ -152,7 +151,6 @@ function freshFilters() {
     subject: "",
     minSize: 0,
     attachment: "any",
-    state: "any",
     automated: false,
     protectFlagged: true,
   };
@@ -163,8 +161,9 @@ function matches(row, f) {
   if (!f.folders.has(row[1])) {
     return false;
   }
-  // Pinned mail is never cleaned up, whatever the filters, until unpinned.
-  if (flags & PINNED || (f.protectFlagged && flags & FLAGGED)) {
+  // Pinned and unread mail is never cleaned up, whatever the filters, until
+  // it is unpinned or read.
+  if (flags & PINNED || !(flags & READ) || (f.protectFlagged && flags & FLAGGED)) {
     return false;
   }
   if ((f.before && row[2] >= f.before) || (f.after && row[2] < f.after)) {
@@ -174,9 +173,6 @@ function matches(row, f) {
     return false;
   }
   if ((f.attachment === "with" && !(flags & ATTACHMENT)) || (f.attachment === "without" && flags & ATTACHMENT)) {
-    return false;
-  }
-  if ((f.state === "unread" && flags & READ) || (f.state === "read" && !(flags & READ))) {
     return false;
   }
   if (f.from && !fold(row[4]).includes(fold(f.from))) {
@@ -240,7 +236,6 @@ function presets() {
       ages: AGES.map(([months, label]) => ({ key: `old-${months}`, label, set: { before: monthsAgo(months) } })),
     },
     { key: "large", title: "Large mail (over 5 MB)", text: "Most of the room, in a few mails.", set: { minSize: 5 * 1024 * 1024 } },
-    { key: "unread", title: "Unread for over a month", text: "Never opened, and old.", set: { state: "unread", before: Date.now() - 30 * DAY } },
     { key: "junk", title: "Junk", text: "Mail Thunderbird or the server marked as spam.", set: { folders: folderIndexes("junk") } },
     {
       key: "trash",
@@ -314,7 +309,7 @@ function renderCards() {
 function renderSenders() {
   const groups = new Map();
   for (const row of data.rows) {
-    if (isSpecial(folderOf(row)) || row[6] & PINNED) {
+    if (isSpecial(folderOf(row)) || row[6] & PINNED || !(row[6] & READ)) {
       continue;
     }
     const sender = senderOf(row[4]);
@@ -384,7 +379,6 @@ function syncControls() {
   $("subject").value = filters.subject;
   $("min-size").value = String(filters.minSize);
   $("attachment").value = filters.attachment;
-  $("state").value = filters.state;
   $("protect-flagged").checked = filters.protectFlagged;
   for (const box of document.querySelectorAll("#folder-list input")) {
     box.checked = filters.folders.has(Number(box.value));
@@ -402,7 +396,6 @@ function readControls() {
     subject: $("subject").value.trim(),
     minSize: Number($("min-size").value),
     attachment: $("attachment").value,
-    state: $("state").value,
     protectFlagged: $("protect-flagged").checked,
     folders: new Set([...document.querySelectorAll("#folder-list input:checked")].map((box) => Number(box.value))),
   };
@@ -700,7 +693,7 @@ async function act(action) {
     setStatus(
       `${verb} ${describe(total(doneRows))}.` +
         (action === "trash" && doneRows.length ? " Empty Deleted Items to free the space." : "") +
-        (result.skipped ? ` ${NUMBER.format(result.skipped)} left alone (pinned meanwhile).` : "") +
+        (result.skipped ? ` ${NUMBER.format(result.skipped)} left alone (pinned or unread meanwhile).` : "") +
         (result.stalled
           ? ` Stopped: Thunderbird got no answer from the server for ${mails(result.notDone)}. Restart Thunderbird, then Scan again and act on what is left.`
           : result.stopped
@@ -766,7 +759,7 @@ async function init() {
   $("account").addEventListener("change", scan);
   $("limit").addEventListener("change", setLimit);
   $("rescan").addEventListener("click", scan);
-  for (const id of ["before", "after", "min-size", "attachment", "state", "protect-flagged"]) {
+  for (const id of ["before", "after", "min-size", "attachment", "protect-flagged"]) {
     $(id).addEventListener("change", readControls);
   }
   for (const id of ["from", "subject"]) {

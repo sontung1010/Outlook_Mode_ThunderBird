@@ -2,8 +2,9 @@
 
 // Mailbox cleanup (cleanup/cleanup.html), like Outlook's Mailbox Cleanup and
 // more: one scan of an account's mail, then the page filters it at once
-// (older than…, large mail, notifications, unread for long, top senders,
-// any folder / date / sender / subject / size) and acts on what it shows.
+// (older than…, large mail, notifications, top senders, any folder / date /
+// sender / subject / size) and acts on what it shows. Pinned and unread
+// mail is never touched, whatever the page asks.
 // Everything goes through Thunderbird's own message API, so Thunderbird
 // syncs the result to the server as for any delete.
 
@@ -300,14 +301,15 @@ async function cleanupApply({ ids, action }) {
   report();
   let next = 0;
   for (; next < ids.length && !cleanupStopped; next += CLEANUP_CHUNK) {
-    // Pinned mail is never cleaned up, also when it was pinned after the
-    // scan (on another device, through pin sync): read the tags again.
+    // Pinned and unread mail is never cleaned up, whatever the page sent,
+    // also when it was pinned or marked unread after the scan (on another
+    // device, through pin sync): read the tags and the read state again.
     const entries = [];
     for (const id of ids.slice(next, next + CLEANUP_CHUNK)) {
       const message = await messenger.messages.get(id).catch(() => null);
       if (!message) {
         doneIds.push(id); // already gone
-      } else if ((message.tags || []).includes(PIN_TAG_KEY)) {
+      } else if ((message.tags || []).includes(PIN_TAG_KEY) || !message.read) {
         skipped++;
       } else {
         entries.push([id, message]);

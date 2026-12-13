@@ -19,10 +19,10 @@ const PIN = "$ol_pinned";
 
 // behaviour(batchNumber, ids) → "ok", "hang" (does the work, never reports
 // back), "hang-nothing" (never reports back, does nothing), "hang-half".
-function setup(count, behaviour, { pinned = [], stall = 60 } = {}) {
+function setup(count, behaviour, { pinned = [], unread = [], stall = 60 } = {}) {
   const store = new Map();
   for (let id = 1; id <= count; id++) {
-    store.set(id, { id, folder: { id: "inbox", specialUse: ["inbox"] }, tags: pinned.includes(id) ? [PIN] : [] });
+    store.set(id, { id, folder: { id: "inbox", specialUse: ["inbox"] }, read: !unread.includes(id), tags: pinned.includes(id) ? [PIN] : [] });
   }
   const progress = [];
   let batch = 0;
@@ -121,6 +121,17 @@ function setup(count, behaviour, { pinned = [], stall = 60 } = {}) {
     assert.equal(result.skipped, 2);
     assert.equal(result.doneIds.length, 28);
     assert.deepEqual([...t.store.keys()], [3, 27]);
+  }
+
+  // 5b. Unread mail is left alone too, by every action, also when marked
+  // unread after the scan.
+  for (const action of ["trash", "archive", "delete"]) {
+    const t = setup(30, () => "ok", { pinned: [3], unread: [5, 29] });
+    t.context.messenger.messages.archive = t.context.messenger.messages.delete;
+    const result = await t.context.cleanupApply({ ids: [...t.store.keys()], action });
+    assert.equal(result.skipped, 3, action);
+    assert.equal(result.doneIds.length, 27, action);
+    assert.deepEqual([...t.store.keys()], [3, 5, 29], action);
   }
 
   // 6. Stop: ends after the batch running, the rest is not touched.

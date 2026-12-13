@@ -1,6 +1,6 @@
 # Outlook Mode add-on: security notes
 
-What the **Outlook Mode** Thunderbird add-on (version **3.9.45**) does with the network, your credentials and your data. Every statement below was checked against the package.
+What the **Outlook Mode** Thunderbird add-on (version **3.9.46**) does with the network, your credentials and your data. Every statement below was checked against the package.
 
 ## 1. Identification
 
@@ -8,9 +8,9 @@ What the **Outlook Mode** Thunderbird add-on (version **3.9.45**) does with the 
 | --- | --- |
 | Name | Outlook Mode |
 | Add-on ID | `outlook-mention@tung.local` |
-| Version | 3.9.45 |
-| File | `outlook-mode.xpi` (229,219 bytes) |
-| SHA-256 | `13f101e5054cd348d38ed2f6f78036af37886fb16f1920fb112ee65f0d4561e8` |
+| Version | 3.9.46 |
+| File | `outlook-mode.xpi` (229,170 bytes) |
+| SHA-256 | `39ea8249d213756e62e9bf6eaa0a46e387484ec5c39dc204f040f7a5840af81c` |
 | Source | The package is a plain zip of the add-on's source files and its `LICENSE`. Unzip it to read the code. |
 | License | MIT (see `LICENSE`). |
 | Code | About 18,700 lines of plain, unminified JavaScript, HTML and CSS written for this add-on. No bundled third-party libraries. |
@@ -237,7 +237,7 @@ Mail is sent, moved or deleted only on user action, with one exception (second c
 
 The exception: on Graph accounts, a second copy of a sent mail in Sent Items (same Message-ID, created within 10 minutes of the copy kept) is moved to Deleted Items automatically (section 4c; can be turned off in Preferences → *Sending*). Nothing is deleted permanently.
 
-On the cleanup page, permanent deletion always asks for confirmation. Moving to Deleted Items or archiving asks when more than 500 messages are involved. Cleanup never runs on its own, and pinned mail is never cleaned. Nothing is forwarded or sent automatically to addresses the user did not enter.
+On the cleanup page, permanent deletion always asks for confirmation. Moving to Deleted Items or archiving asks when more than 500 messages are involved. Cleanup never runs on its own, and pinned or unread mail is never cleaned (3.9.46: the page leaves it out, and the background checks the pin tag and the read state again right before each batch, whatever the page sent). Nothing is forwarded or sent automatically to addresses the user did not enter.
 
 ## 8a. Input checks (3.9.3 to 3.9.18)
 
