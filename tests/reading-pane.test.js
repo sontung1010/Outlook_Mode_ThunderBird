@@ -544,6 +544,52 @@ window.scrollTo = pageScrollTo;
   assert.equal(dispatched.length, 6, "off: Conversations decides what is open");
   assert.ok(document.documentElement.hasAttribute("data-ol-latest-only"), "off: newest-only applies again");
 
+  // 10d2. Only messages on screen or within a screen of it are opened, those
+  // on screen first; the rest when a scroll brings them near.
+  {
+    const tops = new Map(); // id -> top on screen (px); each message 100 px high
+    const ownRect = window.Element.prototype.getBoundingClientRect;
+    window.Element.prototype.getBoundingClientRect = function () {
+      const id = this.matches("li.message") ? Number(this.querySelector("message-header-options")?.getAttribute("msgid")) : 0;
+      if (!tops.has(id)) {
+        return ownRect.call(this);
+      }
+      const top = tops.get(id);
+      return { top, bottom: top + 100, left: 0, right: 500, width: 500, height: 100, x: 0, y: top };
+    };
+    const ownHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    Object.defineProperty(window, "innerHeight", { value: 1000, configurable: true });
+    let start = 0;
+    const expanded = () => dispatched.slice(start).filter(([type]) => type === "messages/msgExpand").map(([, id]) => id);
+    // 6 newest on top; 5 near (just below the screen) is newer than 4, on screen.
+    [[136, 0], [135, 1500], [134, 300], [133, 2500], [132, 4000], [131, 6000]].forEach(([id, top]) => tops.set(id, top));
+    bridge.config = () => ({ newestFirst: true, expandAll: true, inlineReply: true, loadId: 1 });
+    window.outlookModePane.configChanged();
+    start = dispatched.length; // from here: the previous conversation may have opened its own
+    showConversation([131, 132, 133, 134, 135, 136], [136]);
+    await wait(250);
+    assert.deepEqual(expanded(), [134], "on screen first");
+    await wait(500);
+    assert.deepEqual(expanded(), [134, 135], "then near the screen; far ones wait");
+    tops.set(133, 900); // the user scrolls down
+    tops.set(132, 1800);
+    document.dispatchEvent(new window.Event("scroll"));
+    await wait(700);
+    assert.deepEqual(expanded(), [134, 135, 133, 132], "opened as they come near");
+    assert.ok(!expanded().includes(131), "still far away");
+    window.Element.prototype.getBoundingClientRect = ownRect;
+    if (ownHeight) {
+      Object.defineProperty(window, "innerHeight", ownHeight);
+    } else {
+      delete window.innerHeight;
+    }
+    document.dispatchEvent(new window.Event("scroll"));
+    await wait(700);
+    assert.ok(expanded().includes(131), "no layout: everything opens, as before");
+    bridge.config = () => ({ newestFirst: true, expandAll: false, latestOnly: true, inlineReply: true, loadId: 1 });
+    window.outlookModePane.configChanged();
+  }
+
   // 10e. The earlier mail quoted below each message (but the oldest) is folded.
   const bodies = {
     101: '<p>First</p><div id="divRplyFwdMsg"><b>From:</b> Zed</div><div>Not in this conversation</div>',

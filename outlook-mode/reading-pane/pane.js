@@ -373,7 +373,13 @@
   // RELOAD_DELAYS_MS, so a slow server has time to recover. Meanwhile the
   // message says it is loading; one that still could not be loaded says so
   // and is loaded again when clicked.
+  // Only the messages on screen, or within NEAR_SCREENS screens of it, are
+  // opened, those on screen first (newest first among them): a long
+  // conversation of mail not on this computer yet would otherwise queue
+  // every mail of it, one download at a time, before the one being read.
+  // The rest is opened as it comes near: a scroll or a resize looks again.
   const MAX_LOADING = 1;
+  const NEAR_SCREENS = 1;
   const LOAD_WAIT_MS = 60000;
   const RELOAD_DELAYS_MS = [0, 3000, 10000];
   const SHOW_LOADING_MS = 1000;
@@ -417,6 +423,21 @@
     }
   }
 
+  // 0: on screen, 1: within NEAR_SCREENS screens of it, 2: further away.
+  // A message that is not laid out (hidden, or no layout at all) counts as
+  // on screen, as before this check.
+  function viewTier(li) {
+    const height = window.innerHeight;
+    const rect = li.getBoundingClientRect();
+    if (!height || (!rect.width && !rect.height)) {
+      return 0;
+    }
+    if (rect.top < height && rect.bottom > 0) {
+      return 0;
+    }
+    return rect.top < height * (1 + NEAR_SCREENS) && rect.bottom > -height * NEAR_SCREENS ? 1 : 2;
+  }
+
   function reloadMessage(dispatch, id) {
     // Two renders: Conversations loads the message again when it goes from
     // "has remote content" back to not.
@@ -437,7 +458,7 @@
     const now = performance.now();
     const recent = now - closingAt < USER_CLOSE_MS;
     const dispatch = customElements.get("conversation-header")?.dispatch;
-    const todo = []; // [id, header, "expand" | "reload"], oldest first
+    const todo = []; // [id, header, "expand" | "reload", view tier], oldest first
     let loading = 0;
     let waiting = false; // a reload waits for its delay
     for (const li of messageItems()) {
@@ -472,7 +493,7 @@
         } else {
           state = "loading";
           if (now - reload.at >= RELOAD_DELAYS_MS[reload.count]) {
-            todo.push([id, header, "reload"]);
+            todo.push([id, header, "reload", viewTier(li)]);
           } else {
             waiting = true;
           }
@@ -487,10 +508,15 @@
         listLateAttachments(li, id);
       }
       if (config.expandAll && !open && !userClosedIds.has(id) && (expandTries.get(id) || 0) < MAX_EXPAND_TRIES) {
-        todo.push([id, header, "expand"]);
+        const tier = viewTier(li);
+        if (tier < 2) {
+          todo.push([id, header, "expand", tier]);
+        }
       }
     }
-    for (const [id, header, what] of todo.reverse()) {
+    // On screen first, then near; newest first within each (sort is stable).
+    todo.reverse().sort((a, b) => a[3] - b[3]);
+    for (const [id, header, what] of todo) {
       if (loading >= MAX_LOADING) {
         break;
       }
@@ -572,6 +598,23 @@
     } catch (error) {
       console.error("Outlook Mode: attachments of message", id, error);
     }
+  }
+
+  // Messages that come near the screen are opened (see NEAR_SCREENS).
+  if (!DOCK) {
+    let viewTimer = 0;
+    const lookAgain = () => {
+      if (!viewTimer) {
+        viewTimer = setTimeout(() => {
+          viewTimer = 0;
+          expandMessages(conversationIds());
+        }, 150);
+      }
+    };
+    // Capture: the page or an element of it may be what scrolls.
+    listen(doc, "scroll", lookAgain, { capture: true, passive: true });
+    listen(window, "resize", lookAgain);
+    cleanups.push(() => clearTimeout(viewTimer));
   }
 
   // "Could not be loaded": a click on that line loads the message again.

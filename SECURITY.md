@@ -1,6 +1,6 @@
 # Outlook Mode add-on: security notes
 
-What the **Outlook Mode** Thunderbird add-on (version **3.9.46**) does with the network, your credentials and your data. Every statement below was checked against the package.
+What the **Outlook Mode** Thunderbird add-on (version **3.9.47**) does with the network, your credentials and your data. Every statement below was checked against the package.
 
 ## 1. Identification
 
@@ -8,9 +8,9 @@ What the **Outlook Mode** Thunderbird add-on (version **3.9.46**) does with the 
 | --- | --- |
 | Name | Outlook Mode |
 | Add-on ID | `outlook-mention@tung.local` |
-| Version | 3.9.46 |
-| File | `outlook-mode.xpi` (229,170 bytes) |
-| SHA-256 | `39ea8249d213756e62e9bf6eaa0a46e387484ec5c39dc204f040f7a5840af81c` |
+| Version | 3.9.47 |
+| File | `outlook-mode.xpi` (229,690 bytes) |
+| SHA-256 | `fb055be9a9498d8683c2bb9d0cc7a332b68c7d46f4e97152d4962788666e9ead` |
 | Source | The package is a plain zip of the add-on's source files and its `LICENSE`. Unzip it to read the code. |
 | License | MIT (see `LICENSE`). |
 | Code | About 18,700 lines of plain, unminified JavaScript, HTML and CSS written for this add-on. No bundled third-party libraries. |
